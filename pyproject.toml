@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "yanitay"
+version = "0.1.0"
+description = "Kimden cevap bekliyorum, kime dönmeliyim? Markdown görev notlarından yerel liste."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Faris Kaya" }]
+
+[project.scripts]
+yanitay = "yanitay.__main__:main"
+
+[tool.setuptools]
+packages = ["yanitay"]
