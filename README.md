@@ -69,9 +69,18 @@ yanitay sayfa
 
 İşi adından bir parçayla ya da köşeli ayraçtaki kimliğiyle söylersin. Birden çok iş uyarsa Yanıtay seçmez, sorar.
 
-**Hız nasıl hesaplanır?** `bekliyorum` ile `geldi` arasında geçen sürelerin ortancası. En az 3 tamamlanmış bekleme yoksa
-hız yazılmaz. Tek bir uzun tatil sonucu bozmaz. `--beri` ile girilen ya da Yanıtay dışında başlayan beklemeler sayılmaz,
-çünkü saati bilinmez.
+Ajanlar ve betikler alanları kabuğa yazmak yerine dosyayla verebilir: `yanitay ekle --girdi is.json`, içinde
+`{"is": "Kumaş örneği", "kisi": "Derya", "bekliyorum": true}`. Alan adları seçeneklerle aynıdır; işin adı `is` olur.
+
+**Hız nasıl hesaplanır?** Kişinin cevap sürelerinin ortancasıdır; tek bir uzun tatil sonucu bozmaz. Bir cevap süresi, bekleme
+başlayınca başlar ve o kişiden gelen ilk temasta biter. Temas kaydı yoksa ya da o sırada aynı kişiden beklediğin başka bir iş
+de varsa (temas hangisine ait bilinmez) `geldi` dediğin anda biter. Bekleme `geldi` ile tamamlanmadan sayılmaz. En az 3
+tamamlanmış bekleme yoksa hız yazılmaz. `--beri` ile girilen ya da Yanıtay dışında başlayan beklemeler sayılmaz, çünkü saati
+bilinmez.
+
+**Ne zaman `gecikti` yazar?** Geçen süre, kişinin olağan süresinin hem 1,5 katını hem 1 gün fazlasını aşınca. 2 günde dönen
+kişi 3 günü, 8 saatte dönen kişi 32 saati geçince gecikmiş sayılır. Başlangıcın yalnız günü biliniyorsa hesap o günün
+sonundan başlar.
 
 ## Bağlantılar (isteğe bağlı)
 
@@ -90,7 +99,8 @@ yanitay adres Derya tel:+905550000001
 yanitay mail --sunucu imap.example.com --kullanici ben@example.com --parola-dosyasi ~/.yanitay-parola --dene
 ```
 
-`--dene` yalnız sayar. Kaldırınca yazar; her çalıştırmada kaldığı yerden sürer.
+`--dene` kaç temasın yazılacağını ve kaçının adresinin tanınmadığını sayar, bir şey yazmaz. Kaldırınca yazar; her çalıştırmada
+kaldığı yerden sürer. IMAP girişi Türkçe harfli parolayı taşıyamaz.
 
 **WhatsApp.** Meta Cloud API (`/meta`) ya da [OpenWA](https://github.com/rmyndharis/OpenWA) (`/openwa`) webhook'unu dinler.
 İmzasız istek kabul edilmez.

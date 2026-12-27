@@ -204,7 +204,9 @@ class PostaTest(Baglanti):
     def test_deneme_yazmaz(self):
         self.tanit('mailto:a@x.example')
         self.imap.ekle('INBOX', 4, From='a@x.example')
-        self.assertIn('1 temas bulundu', self.posta('--dene'))
+        self.imap.ekle('INBOX', 5, From='yabanci@x.example')
+        self.imap.ekle('INBOX', 6, From='baska@x.example')
+        self.assertIn('3 başlık okundu, 1 temas yazılacak, 2 temasın adresi tanınmıyor', self.posta('--dene'))
         self.assertEqual(self.gelenler(), [])
         self.assertIn('1 temas yazıldı', self.posta())
 
@@ -221,6 +223,12 @@ class PostaTest(Baglanti):
         if os.name != 'nt':
             os.chmod(self.parola, 0o644)
             self.assertIn('chmod 600', self.posta(kod=1))
+
+    def test_turkce_harfli_parolanin_nedeni_yazilir(self):
+        self.parola.write_text('şifreğ', encoding='utf-8')
+        cikti = self.posta(kod=1)
+        self.assertIn('Türkçe harf', cikti)
+        self.assertNotIn('şifreğ', cikti)
 
 
 SIR = 'uydurma-imza-sirri-123456'
@@ -373,6 +381,14 @@ class WhatsappTest(Baglanti):
         self.assertEqual(self.istek(yol + 'dogrulama', yontem='GET', basliklar={}), (200, b'4815'))
         self.assertEqual(self.istek(yol + 'yanlis', yontem='GET', basliklar={})[0], 404)
         self.assertNotIn('dogrulama', self.cikti.getvalue())
+
+    def test_deneme_taninani_ve_taninmayani_ayri_sayar(self):
+        self.alici.dene = True
+        self.istek('/openwa', openwa())
+        self.istek('/openwa', openwa(id='false_9', chatId='905550000003@c.us', **{'from': '905550000003@c.us'}))
+        self.assertIn('1 temas yazılacak, 0 temasın adresi tanınmıyor', self.cikti.getvalue())
+        self.assertIn('0 temas yazılacak, 1 temasın adresi tanınmıyor', self.cikti.getvalue())
+        self.assertEqual(self.gelenler(), [])
 
     def test_sirsiz_dinlemez(self):
         self.assertIn('İmzasız', self.y('whatsapp', '--dene', kod=1))

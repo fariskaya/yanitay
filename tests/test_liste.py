@@ -74,7 +74,7 @@ class KlasorTest(Temel):
                     'setup-x.md', 'a (Ali conflicted copy 2026-10-06).md', 'baska/.git/x', 'baska/a.md'):
             self.yaz(yol, gorev % '')
         os.symlink(self.yaz('dis.txt', gorev % ''), self.notlar / 'bag.md')
-        self.assertEqual(self.liste(), {'surum': 1, 'sende': [], 'onda': [], 'okunamayan': 0})
+        self.assertEqual(self.liste(), {'surum': 1, 'sende': [], 'onda': [], 'okunamayan': 0, 'dogrulanamayan': 0})
         self.yaz('kasaba/a.md', gorev % 'etiketler: ["özel gün", ev/gizli]\n')
         self.assertEqual(len(self.liste()['onda']), 1)
 

@@ -19,18 +19,22 @@ Başlık yoksa metindeki ilk `#` satırı, o da yoksa dosya adı kullanılır. G
 
 ## Neyi atlar
 
-Kasada son söz Beyin'indir: Yanıtay bulduğu görevleri `beyin.py context` ile sorar, Beyin'in göstermediğini göstermez. Böylece
-emekli notlar, `supersedes` ile yerine geçilenler ve `--index-exclude-dir` ile çıkardığın klasörler de dışarıda kalır.
-Sormadan önce kendisi şunları atlar:
+Kasada son söz Beyin'indir. Yanıtay bulduğu görevleri önce `beyin.py context` ile topluca arar. Aramanın getirmediği görevi
+(örneğin başlığı "Bu" ya da tek bir emoji ise) `id` değeriyle `beyin.py history` komutuna sorar. İkisi de göstermiyorsa listeye
+koymaz; adını yazmadan "N iş Beyin'den doğrulanamadı" der. Emekli notlar, `supersedes` ile yerine geçilenler ve indeks dışı
+bıraktığın klasörler sayılmadan dışarıda kalır.
 
-- `visibility` değeri `public` ya da `internal` olmayan, `private` / `gizli` / `özel` alanı ya da etiketi taşıyan,
-  `trust: untrusted` ve `generated: true` notlar. Anlaşılmayan değer gizli sayılır.
-- `.` ile başlayan klasör ve dosyalar, `node_modules`, `__pycache__`, `receipts`, sembolik bağlantılar, kasanın içindeki
-  başka Git depoları.
-- Adında kasa, şifre, parola, kimlik, finans, müşteri, vergi, fatura, maaş, özel, gizli, private, secret, password veya
-  credential geçen klasörler.
-- `AGENTS.md`, `CLAUDE.md` gibi ajan ve kurulum dosyaları, eşitleme araçlarının çakışma kopyaları, 16 MiB'tan büyük notlar.
-- Başlığı okunamayan görevler. Liste durmaz; sonunda yalnız kaç tane olduğu yazılır, adları yazılmaz.
+Bir görev Beyin'e hiç sorulmadan şu durumlarda elenir:
+
+- **Gizlilik.** Başlıkta özel olduğunu söyleyen bir alan ya da etiket (`private`, `gizli`, `özel`) varsa, not güvenilmeyen
+  diye işaretlenmişse ya da `visibility` tanıdığımız iki açık değerden (`public`, `internal`) biri değilse. Yanlış yazılmış
+  değeri açık saymayız.
+- **Yer.** Klasör adı mahrem bir konuya işaret ediyorsa (parola, kimlik, maaş, vergi gibi), klasör noktayla başlıyorsa, makbuz
+  ya da paket klasörüyse, bağlantıyla başka yere gidiyorsa ya da ayrı bir Git deposuysa.
+- **Dosyanın işi.** Ajanlara yönerge veren ve kurulum anlatan dosyalar, araçların ürettiği notlar (`generated`), eşitlemenin
+  bıraktığı çakışma kopyaları ve Beyin'in boyut sınırını (16 MiB) aşanlar.
+- **Okunamama.** Başlığı bozuk, `revision` değeri sayı olmayan ya da yazılamayan karakter taşıyan görev. Liste durmaz; sonunda
+  yalnız kaç tane olduğu yazılır.
 
 ## Neyi yazar
 
@@ -47,6 +51,9 @@ geçmişi silinmişse gün "en az" diye yazılır.
 
 Beyin yoksa Yanıtay aynı biçimi kendisi okur ve yazar. Bu durumda `supersedes` uygulanmaz ve notun geçmişi olmadığı için iki
 liste arasında elle yapılan gidip gelme fark edilmez. Aynı `id` iki notta varsa ikisi de atlanır.
+
+Durum değişince notun yalnız ilgili alanları (durum, varsa güncelleme günü ve `revision`; JSON başlıkta bitiş günü) değişir,
+satır sonları ve açıklamalar kalır. Yanıtay yazmadan önce sonucu yeniden okur; başka bir alan ya da gövde değişecekse yazmaz.
 
 ## Kendin doğrula
 

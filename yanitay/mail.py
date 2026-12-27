@@ -2,6 +2,7 @@
 
 Konu ve gövde hiç istenmez. Klasörler salt okunur açılır (EXAMINE); okundu işareti değişmez.
 """
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from email.parser import BytesHeaderParser
 from email.utils import getaddresses, parsedate_to_datetime
@@ -99,8 +100,8 @@ def mesajlar(imap, uidler):
             yield (uid, *sonuc[uid])
 
 
-def klasor(imap, ad, gelen, ben, yer, isle, sakla):
-    """`yer`den sonraki mesajları işler; `yer` her mesajda ilerler ve saklanır. (mesaj, yeni temas) sayısı."""
+def klasor(imap, ad, gelen, ben, yer, isle, sakla, sayim):
+    """`yer`den sonraki mesajları işler; `yer` her mesajda ilerler ve saklanır."""
     tamam(imap.select(ad, readonly=True))
     gecerlilik = int(imap.response('UIDVALIDITY')[1][0])
     if yer.get('uidvalidity') != gecerlilik:
@@ -114,23 +115,23 @@ def klasor(imap, ad, gelen, ben, yer, isle, sakla):
         kosul = f'SINCE {gun.day}-{AYLAR[gun.month - 1]}-{gun.year}'
     # "n:*" hiç yeni mesaj yokken son mesajı yine döndürür.
     uidler = sorted(uid for uid in map(int, (tamam(imap.uid('SEARCH', kosul))[0] or b'').split()) if uid > son)
-    mesaj = yeni = 0
     for uid, varis, basliklar in mesajlar(imap, uidler):
         for olay in olaylar(basliklar, gelen, ben, varis, f'{gecerlilik}:{uid}:{gelen}'):
-            yeni += isle(olay)
-        mesaj += 1
+            sayim[isle(olay)] += 1
+        sayim['mesaj'] += 1
         yer['uid'] = uid
         sakla()
-    return mesaj, yeni
 
 
 def calistir(kayit, sunucu, port, kullanici, parola_dosyasi=None, dene=False):
-    """Yeni başlıkları okur. (mesaj, yeni temas) döndürür; --dene'de hiçbir şey yazmaz, bulunan teması sayar."""
+    """Yeni başlıkları okur. 'mesaj', 'yeni', 'tekrar', 'yabanci' sayılarını döndürür; --dene'de hiçbir şey yazmaz."""
     parola = ortak.gizli_deger('YANITAY_PAROLA', parola_dosyasi)
     if not parola:
         raise Hata('Parola yok: --parola-dosyasi ver ya da YANITAY_PAROLA ortam değişkenini tanımla.')
-    ben, mesaj, yeni = kullanici.lower(), 0, 0
-    isle = (lambda olay: 1) if dene else kayit.temas
+    if not (parola + kullanici).isascii():
+        raise Hata('Parolada ya da kullanıcı adında Türkçe harf (ğ, ş, ı...) var; IMAP girişi bunları taşıyamıyor. '
+                   'Sağlayıcından uygulama parolası al ya da parolayı yalnız İngilizce harf ve rakamla değiştir.')
+    ben, sayim = kullanici.lower(), Counter()
     try:
         imap = imaplib.IMAP4_SSL(sunucu, port, ssl_context=ssl.create_default_context(), timeout=60)
         try:
@@ -144,8 +145,7 @@ def calistir(kayit, sunucu, port, kullanici, parola_dosyasi=None, dene=False):
                 anahtar = 'mail:' + _ozet(f'{sunucu}:{ben}:{yon}')
                 yer = json.loads(kayit.ayar(anahtar) or '{}')
                 sakla = (lambda: None) if dene else (lambda: kayit.ayar(anahtar, json.dumps(yer)))
-                sayilar = klasor(imap, ad, yon == 'gelen', ben, yer, isle, sakla)
-                mesaj, yeni = mesaj + sayilar[0], yeni + sayilar[1]
+                klasor(imap, ad, yon == 'gelen', ben, yer, lambda olay: kayit.temas(olay, dene), sakla, sayim)
         finally:
             try:
                 imap.logout()
@@ -155,4 +155,4 @@ def calistir(kayit, sunucu, port, kullanici, parola_dosyasi=None, dene=False):
         # Sunucunun iletisi parolayı ya da adresi taşıyabilir: yazılmaz.
         raise Hata(f'Posta okunamadı ({type(exc).__name__}). Sunucu, kullanıcı adı ve parolayı denetleyip yeniden '
                    'çalıştır; kaldığı yerden sürer.') from None
-    return mesaj, yeni
+    return sayim

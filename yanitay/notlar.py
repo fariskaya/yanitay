@@ -140,9 +140,14 @@ def kimde(alanlar):
     return 'sende' if kelime in ('active', 'aktif') and kisi(alanlar) else None
 
 
+def hedef(deger):
+    """`supersedes` değerinin ya da not yolunun karşılaştırılan biçimi."""
+    return re.sub(r'^(\.{1,2}/)+|\.md$', '', sade(deger).strip('[]').split('|')[0])
+
+
 def tara(kok):
-    """(görevler, okunamayan sayısı). Görev: 'kaynak' (kasa içi yol) eklenmiş başlık alanları."""
-    kok, gorevler, bozuk = Path(kok), [], 0
+    """(görevler, okunamayan sayısı, `supersedes` hedefleri). Göreve 'kaynak' (kasa içi yol) eklenir."""
+    kok, gorevler, bozuk, yerine = Path(kok), [], 0, set()
     if not kok.is_dir():
         raise Hata('Not klasörü bulunamadı. Yeniden göster: yanitay kur <klasör>')
     for klasor, altlar, dosyalar in os.walk(kok):
@@ -161,12 +166,19 @@ def tara(kok):
                 if yol.stat().st_size > EN_BUYUK:
                     continue
                 baslik, govde = ayir(yol.read_bytes().decode('utf-8'))
-                if 'task' not in baslik:
+                if 'task' not in baslik and 'supersedes' not in baslik:
                     continue
                 alanlar = baslik_oku(baslik)
+                json.dumps(alanlar, ensure_ascii=False).encode()  # yarım emoji gibi yazılamayan metin
+                surum = alanlar.get('revision', 1)
+                if sade(alanlar.get('kind')) == 'task' and not (type(surum) is int and 0 < surum < 2 ** 53):
+                    raise ValueError('geçersiz revision')
             except (OSError, ValueError, RecursionError):
                 bozuk += 1 if 'task' in baslik else 0
                 continue
+            if sade(alanlar.get('trust')) != 'untrusted':
+                hedefler = alanlar.get('supersedes') or []
+                yerine.update(hedef(h) for h in (hedefler if isinstance(hedefler, list) else [hedefler]))
             if sade(alanlar.get('kind')) != 'task' or alanlar.get('generated') is True or gizli(alanlar):
                 continue
             ilk = re.search(r'^#\s+(.+)$', govde, re.M)
@@ -174,4 +186,4 @@ def tara(kok):
             alanlar['kaynak'] = yol.relative_to(kok).as_posix()
             alanlar['id'] = str(alanlar.get('id') or alanlar['kaynak'])
             gorevler.append(alanlar)
-    return gorevler, bozuk
+    return gorevler, bozuk, yerine

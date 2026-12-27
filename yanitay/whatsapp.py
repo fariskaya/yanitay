@@ -118,19 +118,16 @@ class Alici(ThreadingHTTPServer):
             self.yer.release()
 
     def isle(self, olaylar):
-        """Olaylar yazıldıysa True; kayıt meşgulse False (gönderen yeniden dener). --dene'de yalnız sayar."""
+        """Olaylar yazıldıysa True; kayıt meşgulse False (gönderen yeniden dener). --dene'de yazmaz, sayar."""
         try:
             with self.kilit:
-                if self.dene:
-                    yeni = len(olaylar)
-                else:
-                    with Kayit() as kayit:
-                        yeni = sum(kayit.temas(olay) for olay in olaylar)
+                with Kayit() as kayit:
+                    sonuc = [kayit.temas(olay, self.dene) for olay in olaylar]
         except (OSError, sqlite3.Error):
             print('Yerel kayda yazılamadı; gönderene 503 döndü, yeniden deneyecek.', file=sys.stderr, flush=True)
             return False
-        if yeni:
-            print(f'{yeni} temas ' + ('bulundu (yazılmadı).' if self.dene else 'yazıldı.'), flush=True)
+        if sonuc:
+            print(ortak.temas_ozeti(sonuc.count('yeni'), sonuc.count('yabanci'), self.dene), flush=True)
         return True
 
     def handle_error(self, request, client_address):

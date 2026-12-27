@@ -98,6 +98,37 @@ class BeyinTest(Temel):
         self.beyin('preferences', None, '--index-exclude-dir', 'Taslaklar')
         self.assertEqual([s['is'] for s in self.liste()['onda']], ['Açık iş'])
 
+    def test_aramanin_bulamadigi_is_kaybolmaz(self):
+        for isim, kisi in (('Ne oldu', 'Su'), ('👍', 'Su'), ('Bu', 'O'), ('👍', '👍')):
+            self.assertNotIn('görünmüyor', self.y('ekle', isim, '--kisi', kisi, '--bekliyorum'))
+        self.yeni('q-1', 'Ne oldu', facts={'kisi': 'Su'})  # aramada tek harfli parçaları atılan kimlik
+        self.yeni('ayna-1', 'Ayna')
+        veri = self.liste()
+        self.assertEqual((len(veri['onda']), veri['dogrulanamayan']), (6, 0))
+        self.y('geldi', 'q-1')
+        self.assertEqual([s['id'] for s in self.liste()['sende']], ['q-1'])
+
+    def test_dogrulanamayan_is_adsiz_sayilir(self):
+        self.not_yaz('notes/u.md', '---\nkind: task\nstatus: waiting\nfacts:\n  kisi: Su\n---\n# Ne\n')  # kimliksiz
+        self.yeni('eski', 'Bu', facts={'kisi': 'O'})
+        self.yeni('haric', 'Ne', facts={'kisi': 'O'}, visibility='private')
+        self.not_yaz('Taslaklar/a.md', '---\nid: ts\nkind: task\nstatus: waiting\nfacts:\n  kisi: O\n---\n# Bu\n')
+        self.not_yaz('Kokte/a.md', '---\nid: ks\nkind: task\nstatus: waiting\nfacts:\n  kisi: O\n---\n# Bu\n')
+        self.beyin('sync')
+        self.beyin('preferences', None, '--index-exclude-dir', 'Taslaklar', '--index-exclude-root-dir', 'Kokte')
+        self.not_yaz('notes/yeni.md', '---\nsupersedes: eski\n---\n# Yeni\n')
+        veri = self.liste()
+        self.assertEqual((veri['onda'], veri['dogrulanamayan']), ([], 1))
+        metin = self.y()
+        self.assertIn("1 iş Beyin'den doğrulanamadı", metin)
+        self.assertNotRegex(metin, r'\bNe\b|\bSu\b|\bBu\b')
+
+    def test_eklenen_is_gorunmuyorsa_uyarir(self):
+        from unittest.mock import patch
+        from yanitay import kasa
+        with patch.object(kasa.Beyin, '_onayla', lambda *_: {}), patch.object(kasa.Beyin, '_kimlikle', lambda *_: None):
+            self.assertIn('listede görünmüyor', self.y('ekle', 'Ayna', '--kisi', 'Derya'))
+
     def test_bozuk_gorev_obur_gorevleri_durdurmaz(self):
         self.yeni('saglam', 'Ayna')
         self.not_yaz('tasks/bozuk.md', '---\nkind: task\nstatus: waiting\nstatus: active\n---\n')

@@ -3,13 +3,16 @@ from datetime import datetime
 from html import escape
 
 from .kayit import simdi
-from .liste import sure, temas_notu, temiz, vade
+from .liste import eksikler, sure, temas_notu, vade
+from .ortak import temiz
 
+IZ = '<meta name="generator" content="yanitay">'  # yalnız bu izi taşıyan dosyanın üstüne yazılır
 BASI = """<!doctype html>
 <html lang="tr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <title>Yanıtay</title>
+""" + IZ + """
 <style>
 :root{color-scheme:light dark;--zemin:#f6f5f1;--kart:#fff;--yazi:#1f2421;--soluk:#5d655f;--cizgi:#dedcd3;--vurgu:#0b6b50;--uyari:#a23a12}
 @media(prefers-color-scheme:dark){:root{--zemin:#151816;--kart:#1f2320;--yazi:#eceee9;--soluk:#a4ada6;--cizgi:#363c38;--vurgu:#6fd0ae;--uyari:#ff9d73}}
@@ -46,6 +49,6 @@ def html(liste):
         bolumler += f'<section><h2>{baslik} ({len(liste[kimde])})</h2>' + \
                     (f'<ul>{kartlar}</ul>' if kartlar else f'<p class="bos">{bos}</p>') + '</section>'
     an = datetime.fromtimestamp(simdi()).strftime('%d.%m.%Y %H:%M')
-    eksik = f"<p>{liste['okunamayan']} görev notu okunamadı ve atlandı.</p>" if liste['okunamayan'] else ''
+    eksik = ''.join(f'<p>{escape(satir)}</p>' for satir in eksikler(liste))
     return f'{BASI}<header><h1>Yanıtay</h1><p>{an} itibarıyla. Yenilemek için: yanitay sayfa</p>{eksik}</header>' \
            f'<div class="iki">{bolumler}</div></main></body></html>\n'

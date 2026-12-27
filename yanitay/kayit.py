@@ -17,15 +17,17 @@ from .notlar import sade
 
 GUN = 86400
 EN_AZ_ORNEK = 3
+EN_ESKI_YIL = 1971
 TEMAS_ALANLARI = {'contact_ref', 'yon', 'zaman', 'event_id'}
 SEMA = """
 CREATE TABLE IF NOT EXISTS ayar(ad TEXT PRIMARY KEY, deger TEXT);
 CREATE TABLE IF NOT EXISTS adres(ref TEXT PRIMARY KEY, kisi TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS temas(olay TEXT PRIMARY KEY, ref TEXT NOT NULL, yon TEXT NOT NULL, zaman INTEGER NOT NULL);
 -- Bir işin bir tarafta geçirdiği dönem. kesinlik: 2 saniyesi belli, 1 günü belli, 0 "en az bu kadar".
+-- gun: yalnız günü bilinen başlangıç (basla yerine geçer; saat dilimi değişince kaymaz).
 -- surum: dönemin başladığı görev sürümü; son_surum: en son görülen. cevap: beklenen cevabın geldiği an.
 CREATE TABLE IF NOT EXISTS donem(kasa TEXT, gorev TEXT, kimde TEXT, kisi TEXT, basla INTEGER, kesinlik INTEGER,
-                                 surum INTEGER, son_surum INTEGER, bitti INTEGER, cevap INTEGER);
+                                 surum INTEGER, son_surum INTEGER, bitti INTEGER, cevap INTEGER, gun TEXT);
 CREATE UNIQUE INDEX IF NOT EXISTS acik_donem ON donem(kasa, gorev) WHERE bitti IS NULL;
 """
 
@@ -67,7 +69,8 @@ def gun_oku(deger):
     metin = str(deger or '').strip()
     for bicim, uzunluk in (('%Y-%m-%d', 10), ('%Y/%m/%d', 10), ('%d.%m.%Y', 10), ('%d/%m/%Y', 10), ('%d-%m-%Y', 10)):
         try:
-            return datetime.strptime(metin[:uzunluk], bicim).date()
+            gun = datetime.strptime(metin[:uzunluk], bicim).date()
+            return gun if gun.year >= EN_ESKI_YIL else None
         except ValueError:
             pass
     return None
@@ -89,6 +92,8 @@ class Kayit:
         self.db = sqlite3.connect(yol, timeout=15)
         self.db.execute('PRAGMA secure_delete=ON')  # silinen adres dosyada da kalmasın
         self.db.executescript(SEMA)
+        if 'gun' not in [sutun[1] for sutun in self.db.execute('PRAGMA table_info(donem)')]:
+            self.db.execute('ALTER TABLE donem ADD COLUMN gun TEXT')
 
     def __enter__(self):
         return self
@@ -116,8 +121,8 @@ class Kayit:
             self.db.execute('DELETE FROM temas WHERE ref IN (SELECT ref FROM adres WHERE kisi=?)', (sade(kisi),))
             return self.db.execute('DELETE FROM adres WHERE kisi=?', (sade(kisi),)).rowcount
 
-    def temas(self, olay):
-        """Bir teması yazar. Yeni yazıldıysa True; adres tanınmıyorsa ya da olay tekrarsa False."""
+    def temas(self, olay, dene=False):
+        """Bir teması yazar ('yeni'); olay tekrarsa 'tekrar', adres tanınmıyorsa 'yabanci' döner. `dene` ise yazmaz."""
         if not isinstance(olay, dict) or set(olay) != TEMAS_ALANLARI:
             raise Hata('Temas tam olarak şu dört alanı alır: contact_ref, yon, zaman, event_id. Metin ya da konu gönderme.')
         ref, kimlik = adres_oku(olay['contact_ref']), olay['event_id']
@@ -133,9 +138,14 @@ class Kayit:
         except (TypeError, ValueError, OverflowError):
             raise Hata('zaman saat dilimli ISO 8601 olmalı: 2026-12-27T14:30:00+03:00') from None
         ozet = hashlib.sha256(kimlik.strip().encode('utf-8', 'surrogatepass')).hexdigest()
-        with self.db:
-            return self.db.execute('INSERT OR IGNORE INTO temas SELECT ?, ref, ?, ? FROM adres WHERE ref=?',
-                                   (ozet, olay['yon'], an, ref)).rowcount == 1
+        if not self.db.execute('SELECT 1 FROM adres WHERE ref=?', (ref,)).fetchone():
+            return 'yabanci'
+        if self.db.execute('SELECT 1 FROM temas WHERE olay=?', (ozet,)).fetchone():
+            return 'tekrar'
+        if not dene:
+            with self.db:
+                self.db.execute('INSERT OR IGNORE INTO temas VALUES (?, ?, ?, ?)', (ozet, ref, olay['yon'], an))
+        return 'yeni'
 
     def son_temas(self, kisi, yon):
         return self.db.execute('SELECT max(zaman) FROM temas JOIN adres USING(ref) WHERE kisi=? AND yon=?',
@@ -145,19 +155,24 @@ class Kayit:
 
     def donem(self, kasa, gorev):
         """Açık dönem: (kimde, basla, kesinlik, surum, son_surum) ya da None."""
-        return self.db.execute('SELECT kimde, basla, kesinlik, surum, son_surum FROM donem '
-                               'WHERE kasa=? AND gorev=? AND bitti IS NULL', (kasa, gorev)).fetchone()
+        satir = self.db.execute('SELECT kimde, basla, kesinlik, surum, son_surum, gun FROM donem '
+                                'WHERE kasa=? AND gorev=? AND bitti IS NULL', (kasa, gorev)).fetchone()
+        if satir and satir[5]:
+            satir = (satir[0], gun_basi(date.fromisoformat(satir[5])), *satir[2:])
+        return satir and satir[:5]
 
     def donem_bitir(self, kasa, gorev, cevap=None):
         with self.db:
             self.db.execute('UPDATE donem SET bitti=?, cevap=? WHERE kasa=? AND gorev=? AND bitti IS NULL',
                             (simdi(), cevap, kasa, gorev))
 
-    def donem_ac(self, kasa, gorev, kimde, kisi, basla, kesinlik, surum, son_surum):
+    def donem_ac(self, kasa, gorev, kimde, kisi, surum, son_surum, gun=None, kesinlik=2):
+        """Yeni dönem: `gun` verilmezse şimdi başlar."""
         with self.db:
             self.db.execute('UPDATE donem SET bitti=? WHERE kasa=? AND gorev=? AND bitti IS NULL', (simdi(), kasa, gorev))
-            self.db.execute('INSERT INTO donem VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)',
-                            (kasa, gorev, kimde, sade(kisi or ''), basla, kesinlik, surum, son_surum))
+            self.db.execute('INSERT INTO donem VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)',
+                            (kasa, gorev, kimde, sade(kisi or ''), gun_basi(gun) if gun else simdi(), kesinlik, surum, son_surum,
+                             gun and gun.isoformat()))
 
     def surum_goruldu(self, kasa, gorev, son_surum):
         with self.db:
@@ -165,14 +180,21 @@ class Kayit:
                             (son_surum, kasa, gorev))
 
     def cevap_ani(self, kasa, gorev, kisi):
-        """`geldi` denince: bekleme sırasında kişiden gelen son temas, yoksa şimdi."""
-        donem = self.donem(kasa, gorev)
-        temas = self.son_temas(kisi, 'gelen')
-        return temas if donem and temas and temas > donem[1] else simdi()
+        """`geldi` denince: bekleme başladıktan sonraki ilk gelen temas, yoksa şimdi.
 
-    def hiz_gun(self, kasa, kisi):
-        """Kişinin genelde kaç günde döndüğü: baştan sona izlenen en az 3 beklemenin ortancası, yoksa None."""
+        O sırada kişinin başka açık bekleyişi de varsa temasın hangi işe ait olduğu bilinmez: şimdi."""
+        donem, anahtar = self.donem(kasa, gorev), sade(kisi or '')
+        temas = donem and self.db.execute("SELECT min(zaman) FROM temas JOIN adres USING(ref) WHERE kisi=? AND yon='gelen' "
+                                          'AND zaman>?', (anahtar, donem[1])).fetchone()[0]
+        if not temas or self.db.execute(
+                "SELECT 1 FROM donem WHERE kisi=? AND kimde='onda' AND NOT (kasa=? AND gorev=?) AND basla<=? "
+                'AND (bitti IS NULL OR bitti>=?)', (anahtar, kasa, gorev, temas, temas)).fetchone():
+            return simdi()
+        return temas
+
+    def hiz(self, kasa, kisi):
+        """Kişinin olağan cevap süresi (saniye): saati belli en az 3 tamamlanmış beklemenin ortancası, yoksa None."""
         sureler = [s for s, in self.db.execute(
             "SELECT cevap - basla FROM donem WHERE kasa=? AND kisi=? AND kimde='onda' AND kesinlik=2 "
             'AND cevap IS NOT NULL', (kasa, sade(kisi or '')))]
-        return int(statistics.median(sureler) / GUN + 0.5) if kisi and len(sureler) >= EN_AZ_ORNEK else None
+        return statistics.median(sureler) if kisi and len(sureler) >= EN_AZ_ORNEK else None

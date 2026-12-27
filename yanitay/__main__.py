@@ -1,5 +1,6 @@
 """yanitay komutu."""
 import argparse
+from datetime import date
 import json
 import os
 from pathlib import Path
@@ -7,11 +8,48 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import unicodedata
 
-from . import Hata, __version__, kasa as kasalar, liste, sayfa
-from .kayit import Kayit, gun_basi, gun_oku, simdi, veri_klasoru
+from . import Hata, __version__, kasa as kasalar, liste, ortak, sayfa
+from .kayit import EN_ESKI_YIL, Kayit, gun_oku, simdi, veri_klasoru
 
 YANSI_SURESI = 5  # saniye
+# --girdi dosyasındaki alanlar; SIRALI olanlar seçeneksiz yazılır.
+SIRALI = ('is', 'kisi', 'adres')
+GIRDI = {'ekle': ('is', 'kisi', 'tarih', 'adim', 'bekliyorum', 'beri'), 'soz': ('is', 'kisi', 'tarih', 'adim'),
+         'geldi': ('is',), 'bekliyorum': ('is', 'beri'), 'kapat': ('is', 'iptal'), 'hatirlat': ('is',),
+         'adres': ('kisi', 'adres', 'sil')}
+
+
+def soyle(metin, akis=None):
+    """Tek satırlık bütün çıktı buradan geçer: nottan gelen denetim karakteri uçbirime ulaşmaz."""
+    print(ortak.temiz(metin), file=akis or sys.stdout)
+
+
+def soyle_json(veri):
+    metin = json.dumps(veri, ensure_ascii=False, indent=2)
+    print(''.join(json.dumps(h)[1:-1] if h != '\n' and unicodedata.category(h) in ('Cc', 'Cf') else h for h in metin))
+
+
+def girdiyi_ac(argv):
+    """`<komut> --girdi dosya.json` -> eşdeğer seçenekler. Ajan, metni kabuk komutuna yazmak zorunda kalmaz."""
+    if '--girdi' not in argv[1:2]:
+        return argv
+    izinli = GIRDI.get(argv[0])
+    if not izinli or len(argv) != 3:
+        raise Hata('Kullanım: yanitay <komut> --girdi <dosya>. --girdi alan komutlar: ' + ', '.join(GIRDI))
+    try:
+        veri = json.loads(Path(argv[2]).read_text(encoding='utf-8-sig'))
+    except (OSError, ValueError, RecursionError):
+        raise Hata('Girdi dosyası okunamadı; tek bir JSON nesnesi olmalı.') from None
+    if not isinstance(veri, dict) or set(veri) - set(izinli):
+        raise Hata('Bu komutun girdi alanları: ' + ', '.join(izinli))
+    if not all(isinstance(d, (str, bool)) for d in veri.values()):
+        raise Hata('Girdi değerleri metin ya da true olmalı.')
+    sirali = SIRALI if argv[0] == 'adres' else SIRALI[:1]
+    secenek = [f'--{ad}' if deger is True else f'--{ad}={deger}' for ad, deger in veri.items()
+               if ad not in sirali and deger is not False]
+    return [argv[0], *secenek, '--', *(str(veri[ad]) for ad in sirali if ad in veri)]
 
 
 def kasa_ac(kayit):
@@ -24,27 +62,38 @@ def kasa_ac(kayit):
 def tarih(metin):
     gun = gun_oku(metin) if len(metin) == 10 else None
     if gun is None:
-        raise argparse.ArgumentTypeError('tarih 2027-01-15 ya da 15.01.2027 biçiminde olmalı')
+        raise argparse.ArgumentTypeError(f'tarih {EN_ESKI_YIL} ya da sonrası, 2027-01-15 ya da 15.01.2027 biçiminde olmalı')
     return gun
 
 
+def gecerli(metin):
+    try:
+        metin.encode()
+    except UnicodeEncodeError:
+        raise argparse.ArgumentTypeError('UTF-8 olmayan karakter içeriyor') from None
+    return metin
+
+
 def dolu(metin):
-    if not liste.temiz(metin):
+    if not ortak.temiz(gecerli(metin)):
         raise argparse.ArgumentTypeError('boş olamaz')
-    return liste.temiz(metin)
+    return ortak.temiz(metin)
 
 
-def basla(gun):
-    """--beri günü -> (an, kesinlik). Gün verilmediyse şimdi, saniyesi belli."""
-    if gun is None:
-        return simdi(), 2
-    if gun_basi(gun) > simdi():
+def port(metin):
+    if not (metin.isascii() and metin.isdigit() and len(metin) < 6 and int(metin) < 65536):
+        raise argparse.ArgumentTypeError('port 0-65535 arasında bir sayı olmalı')
+    return int(metin)
+
+
+def gecmis_gun(gun):
+    if gun and gun > date.fromtimestamp(simdi()):
         raise Hata('--beri gelecekte olamaz.')
-    return gun_basi(gun), 1
+    return gun
 
 
 def ekle(kayit, args, onda=False, soz=False):
-    kasa, (an, kesinlik) = kasa_ac(kayit), basla(getattr(args, 'beri', None))
+    kasa, gun = kasa_ac(kayit), gecmis_gun(getattr(args, 'beri', None))
     olgular = {'kisi': args.kisi, **({'tur': 'söz'} if soz else {})}
     alanlar = {'title': args.isim, 'status': 'waiting' if onda else 'active', 'facts': olgular}
     if args.tarih:
@@ -52,16 +101,20 @@ def ekle(kayit, args, onda=False, soz=False):
     if args.adim:
         alanlar['next_action'] = args.adim
     kimlik, surum = kasa.ekle(alanlar)
-    kayit.donem_ac(str(kasa.yol), kimlik, 'onda' if onda else 'sende', args.kisi, an, kesinlik, surum, surum)
-    print(f"Eklendi, sıra {'onda' if onda else 'sende'}: {args.isim} [{kimlik}]")
+    kayit.donem_ac(str(kasa.yol), kimlik, 'onda' if onda else 'sende', args.kisi, surum, surum, gun, 1 if gun else 2)
+    soyle(f"Eklendi, sıra {'onda' if onda else 'sende'}: {args.isim} [{kimlik}]")
+    satirlar = liste.oku(kayit, kasa)
+    if kimlik not in [s['id'] for s in satirlar['sende'] + satirlar['onda']]:
+        soyle('Dikkat: iş nota yazıldı ama listede görünmüyor. Kasada `python3 beyin.py sync` çalıştır, uyarı varsa düzelt.',
+              sys.stderr)
 
 
 def cevir(kayit, args, kimde):
     """Sırayı karşıya ya da kullanıcıya geçirir."""
-    kasa, (an, kesinlik) = kasa_ac(kayit), basla(getattr(args, 'beri', None))
+    kasa, gun = kasa_ac(kayit), gecmis_gun(getattr(args, 'beri', None))
     satir = liste.bul(liste.oku(kayit, kasa), args.isim)
-    if satir['kimde'] == kimde and kesinlik == 2:
-        print(f"Sıra zaten {kimde}: {satir['is']}")
+    if satir['kimde'] == kimde and not gun:
+        soyle(f"Sıra zaten {kimde}: {satir['is']}")
         return
     kasa_adi, gorev, surum = str(kasa.yol), satir['_gorev'], satir['_gorev'].get('revision')
     if kimde == 'sende' and not satir['kisi']:
@@ -70,8 +123,8 @@ def cevir(kayit, args, kimde):
         surum = kasa.durum_yaz(gorev, 'waiting' if kimde == 'onda' else 'active')
         if kimde == 'sende':
             kayit.donem_bitir(kasa_adi, gorev['id'], kayit.cevap_ani(kasa_adi, gorev['id'], satir['kisi']))
-    kayit.donem_ac(kasa_adi, gorev['id'], kimde, satir['kisi'], an, kesinlik, surum, surum)
-    print(f"Sıra {kimde}: {satir['is']}")
+    kayit.donem_ac(kasa_adi, gorev['id'], kimde, satir['kisi'], surum, surum, gun, 1 if gun else 2)
+    soyle(f"Sıra {kimde}: {satir['is']}")
 
 
 def kapat(kayit, args):
@@ -79,13 +132,13 @@ def kapat(kayit, args):
     satir = liste.bul(liste.oku(kayit, kasa), args.isim)
     kasa.durum_yaz(satir['_gorev'], 'cancelled' if args.iptal else 'done')
     kayit.donem_bitir(str(kasa.yol), satir['id'])
-    print(f"{'İptal edildi' if args.iptal else 'Kapandı'}: {satir['is']}")
+    soyle(f"{'İptal edildi' if args.iptal else 'Kapandı'}: {satir['is']}")
 
 
 def yansi(kisi):
     """Yansı kuruluysa kişinin üslup paketi; yoksa, hata verirse ya da gecikirse None."""
     komut = shutil.which('yansi')
-    if not komut or not kisi:
+    if not komut or not kisi or komut.lower().endswith(('.bat', '.cmd')):  # bunları Windows kabuğa yorumlatır
         return None
     try:
         sonuc = subprocess.run([komut, 'hazirla', '--kisi', kisi, '--amac', 'hatirlatma', '--json'],
@@ -102,7 +155,7 @@ def hatirlat(kayit, args):
         raise Hata('Bu işte sıra sende; hatırlatma karşıdan cevap beklerken yazılır.')
     alanlar = ('id', 'is', 'kisi', 'gun', 'en_az', 'hiz_gun', 'gecikti', 'yeni_temas', 'tarih', 'sonraki_adim')
     paket = {'surum': 1, **{ad: satir[ad] for ad in alanlar}, 'sure': liste.sure(satir), 'uslup': yansi(satir['kisi'])}
-    print(json.dumps(paket, ensure_ascii=False, indent=2))
+    soyle_json(paket)
 
 
 def yaz_listeyi(kayit, args):
@@ -110,17 +163,17 @@ def yaz_listeyi(kayit, args):
     if args.json:
         for satir in sonuc['sende'] + sonuc['onda']:
             del satir['_gorev']
-        print(json.dumps({'surum': 1, **sonuc}, ensure_ascii=False, indent=2))
+        soyle_json({'surum': 1, **sonuc})
     else:
         print(liste.yazi(sonuc))
 
 
 def yaz_sayfayi(kayit, args):
-    metin = sayfa.html(liste.oku(kayit, kasa_ac(kayit)))
-    yol = Path(args.cikti).expanduser() if args.cikti else veri_klasoru() / 'sayfa.html'
-    with open(os.open(yol, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w', encoding='utf-8') as akis:
-        akis.write(metin)
-    print(f'Sayfa hazır, tarayıcıda aç: {yol.resolve()}')
+    yol = Path(args.cikti).expanduser().resolve() if args.cikti else veri_klasoru() / 'sayfa.html'
+    if yol.exists() and (not yol.is_file() or sayfa.IZ.encode() not in yol.read_bytes()[:2000]):
+        raise Hata('Bu dosyayı Yanıtay üretmemiş; üstüne yazılmadı. --cikti ile başka bir ad ver.')
+    ortak.dosya_yaz(yol, sayfa.html(liste.oku(kayit, kasa_ac(kayit))).encode())
+    soyle(f'Sayfa hazır, tarayıcıda aç: {yol}')
 
 
 def kur(kayit, args):
@@ -128,16 +181,16 @@ def kur(kayit, args):
     if not yol.is_dir():
         raise Hata('Böyle bir klasör yok. Önce oluştur ya da yolu düzelt.')
     kayit.ayar('kasa', str(yol))
-    print('Hazır: ' + ('Avenox Beyin kasası; görevler beyin.py ile yazılır.' if (yol / 'beyin.py').is_file()
+    soyle('Hazır: ' + ('Avenox Beyin kasası; görevler beyin.py ile yazılır.' if (yol / 'beyin.py').is_file()
                        else 'düz klasör; notları Yanıtay kendisi yazar.'))
 
 
 def adres(kayit, args):
     if args.sil:
-        print(f'{kayit.adres_sil(args.kisi)} adres ve temas kayıtları silindi.')
+        soyle(f'{kayit.adres_sil(args.kisi)} adres ve temas kayıtları silindi.')
     elif args.adres:
         kayit.adres_ekle(args.kisi, args.adres)
-        print('Adres eklendi.')
+        soyle('Adres eklendi.')
     else:
         raise Hata('Adresi yaz (mailto:ad@ornek.com ya da tel:+90...) ya da --sil ver.')
 
@@ -148,13 +201,14 @@ def temas(kayit, args):
         olay = json.loads(metin)
     except (OSError, ValueError):
         raise Hata('Temas dosyası okunamadı; tek bir JSON nesnesi olmalı.') from None
-    print('Temas yazıldı.' if kayit.temas(olay) else 'Yazılmadı: adres tanınmıyor ya da olay daha önce geldi.')
+    soyle({'yeni': 'Temas yazıldı.', 'tekrar': 'Yazılmadı: bu olay daha önce geldi.',
+           'yabanci': 'Yazılmadı: adres tanınmıyor. Önce: yanitay adres <kişi> <adres>'}[kayit.temas(olay)])
 
 
 def posta(kayit, args):
     from . import mail
-    mesaj, yeni = mail.calistir(kayit, args.sunucu, args.port, args.kullanici, args.parola_dosyasi, args.dene)
-    print(f'{mesaj} başlık okundu, {yeni} temas ' + ('bulundu. Hiçbir şey yazılmadı.' if args.dene else 'yazıldı.'))
+    sayim = mail.calistir(kayit, args.sunucu, args.port, args.kullanici, args.parola_dosyasi, args.dene)
+    soyle(f"{sayim['mesaj']} başlık okundu, " + ortak.temas_ozeti(sayim['yeni'], sayim['yabanci'], args.dene))
 
 
 def whatsapp(kayit, args):
@@ -165,7 +219,8 @@ def whatsapp(kayit, args):
 
 def secenekler():
     ana = argparse.ArgumentParser(prog='yanitay', description='Kimden cevap bekliyorum, kime dönmeliyim? '
-                                  'Komutsuz çalışınca listeyi yazar.')
+                                  'Komutsuz çalışınca listeyi yazar.',
+                                  epilog='Ajanlar için: yanitay <komut> --girdi <dosya.json>')
     ana.add_argument('--version', action='version', version=__version__)
     ana.add_argument('--json', action='store_true', help='listeyi JSON olarak yaz')
     ana.set_defaults(calis=yaz_listeyi)
@@ -178,7 +233,8 @@ def secenekler():
             parca.add_argument('isim', metavar='iş', type=dolu, help=isim)
         return parca
 
-    komut('kur', kur, 'not klasörünü göster (Beyin kasası ya da düz klasör)').add_argument('klasor', metavar='klasör')
+    komut('kur', kur, 'not klasörünü göster (Beyin kasası ya da düz klasör)').add_argument(
+        'klasor', metavar='klasör', type=gecerli)
     for ad, yardim in (('ekle', 'yeni iş ekle; sıra sende başlar'), ('soz', 'verdiğin sözü tarihiyle ekle')):
         p = komut(ad, None, yardim, 'işin adı')
         p.add_argument('--kisi', required=True, type=dolu, help='karşındaki kişi')
@@ -197,21 +253,21 @@ def secenekler():
     komut('kapat', kapat, 'iş bitti', hangi).add_argument('--iptal', action='store_true', help='bitmedi, vazgeçildi')
     komut('hatirlat', hatirlat, 'ajan için hatırlatma bağlamı (JSON)', hangi).add_argument(
         '--json', action='store_true', help='çıktı zaten JSON; uyum için')
-    komut('sayfa', yaz_sayfayi, 'listeyi yerel HTML sayfası yap').add_argument('--cikti', help='yazılacak dosya')
+    komut('sayfa', yaz_sayfayi, 'listeyi yerel HTML sayfası yap').add_argument('--cikti', type=gecerli, help='yazılacak dosya')
     p = komut('adres', adres, 'kişinin mail adresini ya da telefonunu tanıt')
     p.add_argument('kisi', type=dolu)
-    p.add_argument('adres', nargs='?')
+    p.add_argument('adres', nargs='?', type=gecerli)
     p.add_argument('--sil', action='store_true', help='kişinin adreslerini ve temas kayıtlarını sil')
     komut('temas', temas, 'tek temas olayı yaz (JSON)').add_argument('--dosya', default='-', help='yoksa standart girdi')
     p = komut('mail', posta, 'IMAP başlıklarından temasları al')
     p.add_argument('--sunucu', required=True)
-    p.add_argument('--port', type=int, default=993)
+    p.add_argument('--port', type=port, default=993)
     p.add_argument('--kullanici', required=True, help='posta adresin')
     p.add_argument('--parola-dosyasi', help='yoksa YANITAY_PAROLA')
     p.add_argument('--dene', action='store_true', help='hiçbir şey yazmaz, yalnız sayar')
     p = komut('whatsapp', whatsapp, 'WhatsApp webhook alıcısını başlat')
     p.add_argument('--dinle', default='127.0.0.1')
-    p.add_argument('--port', type=int, default=8485)
+    p.add_argument('--port', type=port, default=8485)
     p.add_argument('--meta-secret-dosyasi', help='yoksa YANITAY_META_SECRET')
     p.add_argument('--meta-verify-dosyasi', help='yoksa YANITAY_META_VERIFY')
     p.add_argument('--openwa-secret-dosyasi', help='yoksa YANITAY_OPENWA_SECRET')
@@ -223,12 +279,12 @@ def main(argv=None):
     for akis in (sys.stdout, sys.stderr):  # Windows konsolu ı, ş, ğ yazarken durmasın
         if hasattr(akis, 'reconfigure'):
             akis.reconfigure(encoding='utf-8', errors='replace')
-    args = secenekler().parse_args(argv)
     try:
+        args = secenekler().parse_args(girdiyi_ac(sys.argv[1:] if argv is None else argv))
         with Kayit() as kayit:
             args.calis(kayit, args)
     except Hata as exc:
-        print(f'yanitay: {exc}', file=sys.stderr)
+        soyle(f'yanitay: {exc}', sys.stderr)
         return 1
     except (OSError, sqlite3.Error) as exc:  # iletisi dosya yolu taşıyabilir
         print(f'yanitay: dosyaya erişilemedi ({type(exc).__name__}). Not klasörünün ve veri klasörünün iznini denetle.',
