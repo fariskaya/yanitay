@@ -92,8 +92,6 @@ class Kayit:
         self.db = sqlite3.connect(yol, timeout=15)
         self.db.execute('PRAGMA secure_delete=ON')  # silinen adres dosyada da kalmasın
         self.db.executescript(SEMA)
-        if 'gun' not in [sutun[1] for sutun in self.db.execute('PRAGMA table_info(donem)')]:
-            self.db.execute('ALTER TABLE donem ADD COLUMN gun TEXT')
 
     def __enter__(self):
         return self

@@ -16,6 +16,7 @@ from .kayit import EN_ESKI_YIL, Kayit, gun_oku, simdi, veri_klasoru
 YANSI_SURESI = 5  # saniye
 # --girdi dosyasındaki alanlar; SIRALI olanlar seçeneksiz yazılır.
 SIRALI = ('is', 'kisi', 'adres')
+ISARETLER = ('bekliyorum', 'iptal', 'sil')  # değer almayan seçenekler
 GIRDI = {'ekle': ('is', 'kisi', 'tarih', 'adim', 'bekliyorum', 'beri'), 'soz': ('is', 'kisi', 'tarih', 'adim'),
          'geldi': ('is',), 'bekliyorum': ('is', 'beri'), 'kapat': ('is', 'iptal'), 'hatirlat': ('is',),
          'adres': ('kisi', 'adres', 'sil')}
@@ -44,8 +45,9 @@ def girdiyi_ac(argv):
         raise Hata('Girdi dosyası okunamadı; tek bir JSON nesnesi olmalı.') from None
     if not isinstance(veri, dict) or set(veri) - set(izinli):
         raise Hata('Bu komutun girdi alanları: ' + ', '.join(izinli))
-    if not all(isinstance(d, (str, bool)) for d in veri.values()):
-        raise Hata('Girdi değerleri metin ya da true olmalı.')
+    for ad, deger in veri.items():
+        if not isinstance(deger, bool if ad in ISARETLER else str):
+            raise Hata(f'{ad} true ya da false olmalı.' if ad in ISARETLER else f'{ad} metin olmalı, true ya da false değil.')
     sirali = SIRALI if argv[0] == 'adres' else SIRALI[:1]
     secenek = [f'--{ad}' if deger is True else f'--{ad}={deger}' for ad, deger in veri.items()
                if ad not in sirali and deger is not False]

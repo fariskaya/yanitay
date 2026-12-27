@@ -20,10 +20,12 @@ Sıra onda (2)
 
 ## Kurulum
 
-Python 3.10 veya üstü yeter, başka paket gerekmez (Beyin kasası kullanıyorsan Beyin 3.11 ister). Depoyu indir, klasörüne
-gir ve [pipx](https://pipx.pypa.io) ile kur:
+Python 3.10 veya üstü yeter, başka paket gerekmez (Beyin kasası kullanıyorsan Beyin 3.11 ister). [pipx](https://pipx.pypa.io)
+ile kur:
 
 ```bash
+git clone https://github.com/fariskaya/yanitay.git
+cd yanitay
 pipx install .
 mkdir -p ~/Isler
 yanitay kur ~/Isler
@@ -122,7 +124,7 @@ Mail ve WhatsApp bağlantıları sahte sunucularla sınandı; gerçek hesapla he
 
 ## Yansı ile birlikte
 
-Yansı ayrı bir araçtır: senin deyişinle, karşındakine göre yazmaya yarar. Kuruluysa `yanitay hatirlat` kişinin üslup
+[Yansı](https://github.com/fariskaya/yansi) ayrı bir araçtır: senin deyişinle, karşındakine göre yazmaya yarar. Kuruluysa `yanitay hatirlat` kişinin üslup
 paketini `uslup` alanına ekler. Kurulu değilse alan `null` kalır, Yanıtay aynen çalışır.
 
 ## Gizlilik

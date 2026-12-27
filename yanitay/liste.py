@@ -1,4 +1,5 @@
 """Notlarla yerel kaydı birleştirir: sıra kimde, kaç gün oldu, şimdi neye bakmalı."""
+import sys
 from datetime import date
 
 from . import Hata, notlar
@@ -6,11 +7,15 @@ from .kayit import GUN, gecen_gun, gun_oku, simdi
 from .ortak import temiz
 
 
+def _guncel(acik, gorev):
+    return acik and acik[0] == notlar.kimde(gorev) and acik[4] == gorev.get('revision')
+
+
 def _donemi_esitle(kayit, kasa, gorev):
     """Açık dönemi notun şimdiki durumuna getirir; durum Yanıtay dışında değişmiş olabilir."""
     kasa_adi, kimlik, kimde, surum = str(kasa.yol), gorev['id'], notlar.kimde(gorev), gorev.get('revision')
     acik = kayit.donem(kasa_adi, kimlik)
-    if acik and acik[0] == kimde and acik[4] == surum:
+    if _guncel(acik, gorev):
         return acik
     bas_surum, gun, kesin = kasa.donem(gorev)
     if acik and acik[0] == kimde and (not kesin or bas_surum == acik[3]):
@@ -37,6 +42,10 @@ def oku(kayit, kasa):
         if kayit.donem(str(kasa.yol), kimlik):
             kayit.donem_bitir(str(kasa.yol), kimlik)
     sonuc = {'sende': [], 'onda': [], 'okunamayan': bozuk, 'dogrulanamayan': dogrulanamayan}
+    okunacak = sum(g.get('revision') != 1 and not _guncel(kayit.donem(str(kasa.yol), g['id']), g) for g in gorevler)
+    if okunacak >= 20:
+        print(f'{okunacak} iş ilk kez okunuyor; büyük kasada birkaç dakika sürebilir. Yarıda kesersen kaldığı yerden sürer.',
+              file=sys.stderr, flush=True)
     for gorev in gorevler:
         kimde, basla, kesinlik, *_ = _donemi_esitle(kayit, kasa, gorev)
         kisi, tarih = notlar.kisi(gorev), gun_oku(gorev.get('due_at'))

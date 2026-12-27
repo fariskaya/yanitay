@@ -4,13 +4,13 @@ import io
 import json
 import os
 import re
-import sqlite3
 import stat
 import unittest
 from unittest.mock import patch
 
 from temel import Temel
-from yanitay import __main__ as komut, kasa as kasalar, notlar
+from yanitay import Hata, __main__ as komut, kasa as kasalar, liste, notlar
+from yanitay.kayit import Kayit
 
 SALDIRI = '$(touch SIZDI) `touch SIZDI` "; touch SIZDI; \''
 
@@ -133,16 +133,28 @@ class SaglamlikTest(Klasorlu):
             self.dilim(dilim)
             self.assertEqual(self.satir('Ayna')['gun'], 6)
 
-    def test_eski_kayit_dosyasi_acilir(self):
-        yol = self.kok / 'veri/yanitay.db'
-        db = sqlite3.connect(yol)
-        db.execute('DROP TABLE donem')
-        db.execute('CREATE TABLE donem(kasa TEXT, gorev TEXT, kimde TEXT, kisi TEXT, basla INTEGER, kesinlik INTEGER, '
-                   'surum INTEGER, son_surum INTEGER, bitti INTEGER, cevap INTEGER)')
-        db.commit()
-        db.close()
-        self.y('ekle', 'Ayna', '--kisi', 'Derya')
-        self.assertEqual(self.satir('Ayna')['gun'], 0)
+    def test_girdide_tur_yanlissa_turkce_hata(self):
+        for veri in ({'is': True, 'kisi': 'Derya'}, {'is': 'Ayna', 'kisi': 'Derya', 'bekliyorum': 'evet'}):
+            dosya = self.kok / 'girdi.json'
+            dosya.write_text(json.dumps(veri), encoding='utf-8')
+            with self.assertRaisesRegex(Hata, 'true ya da false'):
+                komut.girdiyi_ac(['ekle', '--girdi', str(dosya)])
+
+    def test_uzun_ilk_okuma_haber_verir(self):
+        class Kasa:
+            yol = self.kok
+
+            def oku(self):
+                return [{'id': f'g{i}', 'title': 'x', 'status': 'waiting', 'revision': 2} for i in range(30)], [], 0, 0
+
+            def donem(self, gorev):
+                return 2, '2026-12-20', True
+        for beklenen in ('30 iş', ''):
+            cikti = io.StringIO()
+            with redirect_stderr(cikti), Kayit() as kayit:
+                liste.oku(kayit, Kasa())
+            self.assertIn(beklenen, cikti.getvalue())
+            self.assertEqual(bool(beklenen), bool(cikti.getvalue()))
 
 
 class HizTanimiTest(Klasorlu):
@@ -218,7 +230,7 @@ class GirdiTest(Klasorlu):
 
     def test_taninmayan_alan_ve_bozuk_dosya_reddedilir(self):
         self.assertIn('is, kisi', self.girdi('ekle', kod=1, **{'is': 'x', 'kisi': 'y', 'konu': 'gizli-konu'}))
-        self.assertIn('metin ya da true', self.girdi('ekle', kod=1, **{'is': ['x'], 'kisi': 'y'}))
+        self.assertIn('metin olmalı', self.girdi('ekle', kod=1, **{'is': ['x'], 'kisi': 'y'}))
         self.assertIn('okunamadı', self.y('ekle', '--girdi', str(self.kok / 'yok'), kod=1))
         self.assertIn('--girdi', self.y('sayfa', '--girdi', str(self.kok / 'girdi.json'), kod=1))
 
