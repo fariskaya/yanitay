@@ -118,10 +118,14 @@ class BeyinTest(Temel):
         self.beyin('preferences', None, '--index-exclude-dir', 'Taslaklar', '--index-exclude-root-dir', 'Kokte')
         self.not_yaz('notes/yeni.md', '---\nsupersedes: eski\n---\n# Yeni\n')
         veri = self.liste()
-        self.assertEqual((veri['onda'], veri['dogrulanamayan']), ([], 1))
         metin = self.y()
-        self.assertIn("1 iş Beyin'den doğrulanamadı", metin)
-        self.assertNotRegex(metin, r'\bNe\b|\bSu\b|\bBu\b')
+        self.assertNotRegex(metin, r'\bO\b|\bBu\b')  # gizli ve hariç olanlar hiçbir sürümde görünmez
+        if veri['onda']:  # 3.40 ve sonrası bu başlığı aramada buluyor
+            self.assertEqual(([s['kisi'] for s in veri['onda']], veri['dogrulanamayan']), (['Su'], 0))
+        else:
+            self.assertEqual(veri['dogrulanamayan'], 1)
+            self.assertIn("1 iş Beyin'den doğrulanamadı", metin)
+            self.assertNotRegex(metin, r'\bNe\b|\bSu\b')
 
     def test_eklenen_is_gorunmuyorsa_uyarir(self):
         from unittest.mock import patch
