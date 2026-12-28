@@ -158,7 +158,7 @@ class BeyinTest(Temel):
     def test_kasa_kuralsiz_yazilmaz(self):
         """Yanıtay kasaya görev dosyasından başka bir şey koymaz."""
         def dosyalar():
-            return {str(p.relative_to(self.kasa)) for p in self.kasa.rglob('*') if p.is_file()}
+            return {p.relative_to(self.kasa).as_posix() for p in self.kasa.rglob('*') if p.is_file()}
         self.beyin('sync')
         once = dosyalar()
         self.y('ekle', 'Raf', '--kisi', 'Derya', '--bekliyorum')

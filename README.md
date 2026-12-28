@@ -142,7 +142,7 @@ paketini `uslup` alanına ekler. Kurulu değilse alan `null` kalır, Yanıtay ay
 python3 -m unittest discover -s tests
 ```
 
-Testler ağa çıkmaz. Gerçek Beyin ile sınamak için resmî paketi indirip aç ve yolunu ver; her test geçici bir kasa kurar:
+Testler ağa çıkmaz. Linux ve Windows'ta geçti; macOS'ta henüz denenmedi. Gerçek Beyin ile sınamak için resmî paketi indirip aç ve yolunu ver; her test geçici bir kasa kurar:
 
 ```bash
 BEYIN_KAYNAK=~/avenoxbeyin python3 -m unittest discover -s tests

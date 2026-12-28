@@ -52,6 +52,14 @@ class NotYazmaTest(Klasorlu):
                     self.assertEqual(self.satir('Ayna')['kimde'], 'sende')
                     self.y('kapat', 'Ayna')
 
+    def test_kayit_dosyasi_acilinca_degismez(self):
+        """Windows metin kipi dosya sonundaki 0x1A baytını siler: 26. kayıtta veritabanı bozuluyordu."""
+        for sira in range(40):
+            with Kayit() as db:
+                self.assertEqual(db.db.execute('PRAGMA integrity_check').fetchall(), [('ok',)], sira)
+                db.donem_ac('kasa', f'is-{sira}', 'onda', 'Derya', None, None)
+                db.donem_bitir('kasa', f'is-{sira}')
+
     def test_json_baslikta_yalniz_ilgili_degerler_degisir(self):
         metin = ('---\r\n{"kind":"task",  "facts": {"kisi": "Derya", "status": "x"},\r\n   "status" : "waiting", '
                  '"revision":4,"title":"\\u0041yna"}\r\n---\r\n# x\r\n')
